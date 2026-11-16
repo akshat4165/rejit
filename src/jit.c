@@ -23,7 +23,7 @@
 #include <pthread.h>
 #endif
 
-typedef struct { uint32_t pos; int label; uint8_t kind; } fixup;
+typedef struct { uint32_t pos; int label; uint8_t type; } fixup;
 
 typedef struct {
     uint8_t *buf;
@@ -46,10 +46,10 @@ static void put(masm *m, const void *p, size_t n) {
     memcpy(m->buf + m->n, p, n);
     m->n += n;
 }
-static void refer(masm *m, int label, uint8_t kind) {
+static void refer(masm *m, int label, uint8_t type) {
     if (m->nfix == m->capfix)
         m->fix = xgrow(m->fix, (size_t)(m->capfix = m->capfix * 2 + 64) * sizeof *m->fix);
-    m->fix[m->nfix++] = (fixup){(uint32_t)m->n, label, kind};
+    m->fix[m->nfix++] = (fixup){(uint32_t)m->n, label, type};
 }
 
 /* ======================= AArch64 ======================= */
@@ -63,13 +63,13 @@ static void op(masm *m, uint32_t w) { put(m, &w, 4); }
 static void b(masm *m, int l) { refer(m, l, F_B26); op(m, 0x14000000); }
 static void bcc(masm *m, uint32_t cc, int l) { refer(m, l, F_B19); op(m, 0x54000000 | cc); }
 
-static bool resolve(uint8_t *at, uint8_t kind, int64_t d) {
+static bool resolve(uint8_t *at, uint8_t type, int64_t d) {
     uint32_t w;
     memcpy(&w, at, 4);
     d /= 4;
-    int64_t lim = kind == F_B26 ? 1 << 25 : 1 << 18;
+    int64_t lim = type == F_B26 ? 1 << 25 : 1 << 18;
     if (d < -lim || d >= lim) return false; /* out of branch range */
-    if (kind == F_B26) w |= (uint32_t)d & 0x3ffffff;
+    if (type == F_B26) w |= (uint32_t)d & 0x3ffffff;
     else w |= ((uint32_t)d & 0x7ffff) << 5;
     memcpy(at, &w, 4);
     return true;
@@ -143,8 +143,8 @@ static void rel32(masm *m, int l) { refer(m, l, 0); OP(m, 0, 0, 0, 0); }
 static void jcc(masm *m, uint8_t cc, int l) { OP(m, 0x0f, cc); rel32(m, l); }
 static void m_jump(masm *m, int l) { OP(m, 0xe9); rel32(m, l); }
 
-static bool resolve(uint8_t *at, uint8_t kind, int64_t d) {
-    (void)kind;
+static bool resolve(uint8_t *at, uint8_t type, int64_t d) {
+    (void)type;
     int32_t v = (int32_t)(d - 4); /* relative to the end of the field */
     memcpy(at, &v, 4);
     return true;
@@ -327,7 +327,7 @@ bool jit_compile(const dfa *d, code *out) {
     generate(&m, d);
     bool ok = true;
     for (int i = 0; i < m.nfix && ok; i++)
-        ok = resolve(m.buf + m.fix[i].pos, m.fix[i].kind,
+        ok = resolve(m.buf + m.fix[i].pos, m.fix[i].type,
                      m.label[m.fix[i].label] - (int64_t)m.fix[i].pos);
     if (ok) ok = publish(m.buf, m.n, out);
     free(m.buf);

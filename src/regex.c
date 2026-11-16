@@ -44,6 +44,11 @@ static void matcher_init(rx *r, matcher *m, kind k, const nfa *a, unsigned flags
     m->fn = jit_entry(&m->c);
     r->info.code_bytes += m->c.len;
 }
+/* clang's UBSan checks indirect calls against a type tag it places in front of
+ * each function. Generated code has no such tag, so the check must be off. */
+#if defined(__clang__)
+__attribute__((no_sanitize("function")))
+#endif
 static const uint8_t *run(const matcher *m, const uint8_t *p, const uint8_t *end, unsigned at) {
     if (m->fn) return m->fn(p, end, at);
     if (m->has_dfa) return dfa_run(&m->d, p, end, at);
