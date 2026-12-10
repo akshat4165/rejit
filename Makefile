@@ -27,8 +27,15 @@ tsan:
 	$(MAKE) test B=build-tsan CFLAGS="-O1 -g" SAN="-fsanitize=thread"
 bench: all
 	$(B)/bench
+# Show the machine code for a pattern: make disasm PATTERN='ab+c'
+PATTERN ?= ERR(OR)?
+disasm: $(B)/rjgrep
+	@$(B)/rjgrep --info --emit=$(B)/code.bin '$(PATTERN)'
+	@echo '.incbin "$(B)/code.bin"' > $(B)/code.s
+	@$(CC) -c $(B)/code.s -o $(B)/code.o
+	@objdump -d --no-show-raw-insn $(B)/code.o
 clean:
 	rm -rf build build-*
 
 -include $(wildcard $(B)/*.d)
-.PHONY: all test asan tsan bench clean
+.PHONY: all test asan tsan bench disasm clean
